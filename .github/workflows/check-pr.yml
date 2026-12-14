@@ -1,0 +1,37 @@
+name: Check the finite scoring bound against the current scheduler
+on:
+  push:
+    branches: [test/scoring-boundary-435]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0f59a6f52eda0dd0b06c203548e7d9b99e4a8e64
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Build scoring
+        run: |
+          test "$(git rev-parse HEAD^{tree})" = 9d2555db9c22280afd20d149fe426774a0ab03d1
+          git diff --check HEAD^2 HEAD
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          export PATH="$HOME/.elan/bin:$PATH"
+          lake exe cache get
+          lake build Specimen.Scoring
+          cat > /tmp/Check.lean <<'EOF'
+          import Specimen.Scoring
+          open Scoring
+          theorem default_sentinel_beats_1001 :
+              Scorable.isBetter (Scorable.worst : DefaultScore) { checks := 1001, length := 1001 } = true := by
+            decide
+          theorem no_global_default : ¬ LawfulScorable DefaultScore := by
+            intro h
+            exact h.not_worst_isBetter _ default_sentinel_beats_1001
+          #print axioms no_global_default
+          EOF
+          lake env lean /tmp/Check.lean
+          git diff --exit-code
